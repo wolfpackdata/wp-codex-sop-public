@@ -1,0 +1,26 @@
+{
+  "run_id": "v3.1.2-20260831-1420",
+  "reviewed_sha": "4f2a91c07d3be85610cf7a2d94b0e13c85ff2a67",
+  "response_sha": "b70e3a1",
+  "responder": "Claude Code (AI Implementer, under Ry's identity)",
+  "responded_at": "2026-08-31T15:05:00-07:00",
+  "re_review_requested_at": "2026-08-31T15:12:00-07:00",
+  "open_p0_p1": 0,
+  "dispositions": [
+    {
+      "id": "PR214-001",
+      "severity": "P1",
+      "disposition": "fixed",
+      "commit": "b70e3a1",
+      "verified_by_execution": true,
+      "reason": "Confirmed by reproducing the kill-mid-batch case before changing anything, rather than accepting the reading of the loop. The forward migration now marks each converted row and skips marked ones, so a re-run resumes instead of failing; the down-migration reverses whatever subset it finds. Re-tested by killing after chunk two and running both directions: 50k rows end consistent either way."
+    },
+    {
+      "id": "PR214-002",
+      "severity": "P2",
+      "disposition": "deferred",
+      "issue": 215,
+      "reason": "Real and measured, but the eager-load was dropped deliberately in #201 to fix a memory spike on the export path, so restoring it as-is trades one regression for another. Filed as #215 to do it properly with a scoped preload."
+    }
+  ]
+}

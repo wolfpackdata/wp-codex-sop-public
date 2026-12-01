@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.2",
+  "review_run": "v3.1.2-20260831-1420",
+  "review_type": "full_review",
+  "repository": "wolfpackdata/dinosaur",
+  "pull_request": 214,
+  "base": { "ref": "develop", "sha": "9b1c4d2e7a35f08c6d19be402f7a1c8e35d90b64" },
+  "reviewed_sha": "4f2a91c07d3be85610cf7a2d94b0e13c85ff2a67",
+  "reviewed_version": "v3.1.2",
+  "reviewer": "Codex (codex-cli 0.150.0) under wolfpackdata",
+  "status": "complete",
+  "review_result": "changes_requested_by_convention",
+  "scope": [
+    "The diff of 9b1c4d2..4f2a91c against develop",
+    "The migration in db/migrations/0042_split_species.sql and its rollback"
+  ],
+  "severity_counts": { "P0": 0, "P1": 1, "P2": 1, "P3": 0 },
+  "findings": [
+    {
+      "id": "PR214-001",
+      "fingerprint": "dinosaur:pr214:migration-0042-no-rollback-for-partial-batch",
+      "title": "A migration that fails mid-batch leaves rows split across both schemas with no rollback path",
+      "file": "db/migrations/0042_split_species.sql",
+      "line": 31,
+      "severity": "P1",
+      "confidence": "high",
+      "verified_by_execution": true,
+      "in_scope": true,
+      "claim": "The batch loop commits per chunk, so a failure after chunk N leaves chunks 0..N migrated and the rest not, while the down-migration assumes all-or-nothing.",
+      "failure_scenario": "Load 50k rows into species, run the migration, and kill the process after the second chunk commits. The table now holds 20k rows in the new two-column form and 30k in the old single-column form. Re-running fails on the already-migrated rows, and the down-migration drops the new column outright, discarding the 20k converted values.",
+      "evidence": [
+        "db/migrations/0042_split_species.sql:24-38 — COMMIT inside the FOR loop",
+        "Reproduced against a local copy: 20000 rows converted, 30000 not; `make db-rollback` then errored on NOT NULL"
+      ],
+      "suggested_resolution": "Make the loop idempotent by keying on a migrated-row marker, and have the down-migration reverse whatever subset it finds rather than assuming a complete forward run."
+    },
+    {
+      "id": "PR214-002",
+      "fingerprint": "dinosaur:pr214:species-list-n-plus-one",
+      "title": "The species list issues one query per row after the eager-load was dropped",
+      "file": "app/models/species.rb",
+      "line": 88,
+      "severity": "P2",
+      "confidence": "high",
+      "verified_by_execution": true,
+      "in_scope": true,
+      "failure_scenario": "Open /species with 200 records. The removed `includes(:period)` means 201 queries instead of 2; the page takes 4.1s locally against 0.3s on develop.",
+      "evidence": ["Measured with the query log on a 200-row fixture: 201 queries, 4.1s"]
+    }
+  ],
+  "not_covered": [
+    "The JavaScript in app/assets — unchanged by this PR and not read",
+    "Performance of the migration against production-scale data; it was exercised on a 50k-row local copy only",
+    "Authentication paths, which this diff does not touch"
+  ]
+}

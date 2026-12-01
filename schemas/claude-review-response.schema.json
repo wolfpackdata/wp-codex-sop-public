@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wolfpackdata/wp-codex-sop-public/schemas/claude-review-response.schema.json",
+  "title": "claude-review-response.json — the AI Implementer's dispositions",
+  "description": "Written by Claude Code into the same run folder, one record per finding in that run's findings.json. This is the durable half of the response; the PR comment is the readable half, and it is derived from this file.",
+  "type": "object",
+  "required": ["run_id", "reviewed_sha", "responder", "dispositions"],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 3,
+      "description": "Must equal findings.json's review_run. A response that cannot name its run is a response to nothing in particular."
+    },
+    "reviewed_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "The commit the findings were made against — copied from findings.json, not re-derived."
+    },
+    "response_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "Head commit after the fixes. Absent when nothing was changed."
+    },
+    "responder": {
+      "type": "string",
+      "minLength": 4,
+      "description": "Who responded, in text — e.g. 'Claude Code (AI Implementer, under Ry's identity)'. The git author cannot carry this: the implementer commits as the human."
+    },
+    "responded_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+      "description": "ISO 8601 with offset. The pattern is what makes a wrong value fail: `type` alone accepts any string (#37)."
+    },
+    "re_review_requested_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+      "description": "ISO 8601 with offset — when the implementer re-requested main-wolfpack after posting these dispositions. Optional, because a response with no open P0/P1 fix to verify never asks for a second pass. When it is present it is the timestamp that makes the round trip auditable: GitHub clears a review request the moment a review is submitted, so nothing on the PR records that the second one was ever asked for, and 'the reviewer never came back' and 'nobody called the reviewer' look identical afterwards. Pairs with codex-verdicts.json, which is what the re-review writes."
+    },
+    "open_p0_p1": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Blocking findings still open after this response. Non-zero means the merge is blocked unless the Admin overrides in writing, in the PR."
+    },
+    "dispositions": {
+      "type": "array",
+      "description": "One per finding in the run. A finding with no disposition is an unanswered finding, not an accepted one.",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "disposition", "reason"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9]+-[0-9]{3}$" },
+          "severity": { "enum": ["P0", "P1", "P2", "P3"] },
+          "disposition": {
+            "enum": ["fixed", "rejected", "deferred"],
+            "description": "fixed names the commit; rejected says why the finding does not hold; deferred links the issue carrying it forward."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 20,
+            "description": "Why this disposition. Required for all three: a rejection with no reason is not a disposition, and a fix with no reason hides whether the finding was understood or merely silenced."
+          },
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+          "pr": { "type": "integer", "minimum": 1 },
+          "issue": { "type": "integer", "minimum": 1 },
+          "verified_by_execution": {
+            "type": "boolean",
+            "description": "True only if the fix was demonstrated by running the failure case, not by reading the diff."
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "disposition": { "const": "fixed" } }, "required": ["disposition"] },
+            "then": {
+              "anyOf": [{ "required": ["commit"] }, { "required": ["pr"] }],
+              "description": "A fix that names no commit or PR cannot be checked, and is indistinguishable from a claim."
+            }
+          },
+          {
+            "if": { "properties": { "disposition": { "const": "deferred" } }, "required": ["disposition"] },
+            "then": {
+              "required": ["issue"],
+              "description": "Deferring without filing is dropping. The issue number is what makes the difference visible."
+            }
+          }
+        ]
+      }
+    }
+  }
+}

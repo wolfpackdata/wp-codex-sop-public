@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.2",
+  "run_id": "v3.1.2-20260831-1420",
+  "reviewed_sha": "4f2a91c07d3be85610cf7a2d94b0e13c85ff2a67",
+  "reviewer": "Codex (codex-cli 0.150.0) posting as main-wolfpack",
+  "verified_at": "2026-08-31T16:20:00-07:00",
+  "open_p0_p1": 0,
+  "verdicts": [
+    {
+      "id": "PR214-001",
+      "severity": "P1",
+      "disposition_checked": "fixed",
+      "verdict": "confirmed-fixed",
+      "delta": {
+        "base_sha": "4f2a91c07d3be85610cf7a2d94b0e13c85ff2a67",
+        "head_sha": "b70e3a1"
+      },
+      "verified_by_execution": true,
+      "evidence": [
+        "git diff 4f2a91c..b70e3a1 -- db/migrations/0042_split_species.sql — the per-chunk COMMIT is still there, but each row now carries a migrated marker and the loop skips marked rows",
+        "Re-ran the original repro on a 50k-row copy: killed the process after chunk two, re-ran the migration to completion, 50000 rows in the new form and none left in the old",
+        "`make db-rollback` from that partially-migrated state now reverses the 20000 converted rows instead of erroring on NOT NULL"
+      ],
+      "rationale": "The finding was that a mid-batch failure leaves rows split across both schemas with no rollback path. Both halves are closed at b70e3a1 and both were exercised rather than read: the forward run resumes from a kill, and the down-migration reverses whatever subset it finds. The chunked COMMIT itself is unchanged, which is correct — the defect was the missing idempotence, not the chunking."
+    }
+  ]
+}

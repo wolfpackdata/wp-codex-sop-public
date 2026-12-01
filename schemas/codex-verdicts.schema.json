@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wolfpackdata/wp-codex-sop-public/schemas/codex-verdicts.schema.json",
+  "title": "codex-verdicts.json — the AI Reviewer's verification of the implementer's dispositions",
+  "description": "Written by Codex into the SAME run folder as the review it verifies — no new run id, no second findings.json. One record per P0/P1 finding whose disposition was checked against the fix commits. This is the cheap third leg of the handoff: findings.json says what is wrong, claude-review-response.json says what was done about it, and this file says whether that claim survived a look at the delta. This is the ONLY re-review artifact the current SOP produces: wp-github-sop #92 settled the scoped pass on the same run folder, so findings.json's re_review_verdicts is the LEGACY shape from before that alignment — readable in an old pack, never written in a new one. Identity of this pass (reviewer_login, review_id, verdict) lives in manifest.md, appended at submission; it is not restated here.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "reviewed_sha",
+    "reviewer",
+    "verdicts"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "Contract version this file claims to satisfy — the same line findings.json carries. The verdicts file enters the contract at 1.2."
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 3,
+      "description": "Must equal findings.json's review_run and claude-review-response.json's run_id. All three files are one run: a verdicts file that names a different run is verifying dispositions nobody made."
+    },
+    "reviewed_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "The commit the original findings were made against — copied from findings.json, not re-derived. Together with each verdict's delta it says exactly which code the verification looked at."
+    },
+    "reviewer": {
+      "type": "string",
+      "minLength": 4,
+      "description": "Who verified, in text — e.g. 'Codex (codex-cli 0.150.0) posting as main-wolfpack'. The account says who posted and this line says which agent wrote; the run's reviewer_login, review_id and verdict are recorded in manifest.md and are not duplicated here."
+    },
+    "verified_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+      "description": "ISO 8601 with offset. When the verification pass ran."
+    },
+    "open_p0_p1": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Blocking findings still open AFTER this pass — spelled exactly as in claude-review-response.json, because a consumer filtering one name and not the other is the failure this contract exists to prevent. It is derived, not judged: exactly the count of verdicts whose verdict is not 'confirmed-fixed'. A rejected or deferred disposition is never 'confirmed-fixed' — nothing was fixed — so an examined refusal always counts as open, and disposition_upheld records whether the refusal was reasonable without changing the number. Whether an open P0/P1 may nevertheless ship is topic 10's call, not this file's. Test-ReviewArtifacts.ps1 recomputes it, so an aggregate that disagrees with the records under it is a validation failure rather than a footnote."
+    },
+    "not_covered": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 10 },
+      "description": "What this pass deliberately did not verify — e.g. a fix it could only read because the failure case needs production-scale data. Optional here, unlike in findings.json, because the completeness rule (every 'fixed' P0/P1 disposition carries a verdict, enforced by Test-ReviewArtifacts.ps1) already forbids the silent gap not_covered exists to catch. Use it for a verdict that is weaker than it looks."
+    },
+    "verdicts": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One record per finding verified. A verdicts file with no verdicts is a file that should not have been written — the absence of the file is how a first-pass review says 'nothing to verify yet'.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "severity",
+          "disposition_checked",
+          "verdict",
+          "delta",
+          "verified_by_execution",
+          "rationale"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]+-[0-9]{3}$",
+            "description": "The finding this verdict is about. Must exist in the run's findings.json — a verdict on an id nobody raised is checked by Test-ReviewArtifacts.ps1, not by this schema."
+          },
+          "severity": {
+            "enum": ["P0", "P1"],
+            "description": "Copied from the finding. Only P0 and P1 are legal, and that is the scope rule encoded rather than described: P2 and P3 are accepted or scheduled in writing without a model cycle, so spending one on them is the cost this artifact exists to avoid. The cross-check that this matches findings.json belongs to the validator."
+          },
+          "disposition_checked": {
+            "enum": ["fixed", "rejected", "deferred"],
+            "description": "The disposition from claude-review-response.json that this pass examined. 'fixed' is the one that must be verified — a claim that a defect is gone is the only claim a delta can settle. 'rejected' and 'deferred' may be examined too, but they leave the finding open either way, so they carry disposition_upheld instead of resting on the verdict alone."
+          },
+          "verdict": {
+            "enum": ["confirmed-fixed", "not-fixed", "partially-fixed"],
+            "description": "About the DEFECT at delta.head_sha, not about the implementer's prose: confirmed-fixed means the failure scenario no longer reproduces; not-fixed means it still does; partially-fixed means one path is closed and another is not, which is the answer a binary vocabulary loses. There is deliberately no 'not-reached' value — findings.json's inline re_review_verdicts needs one because a run can stop early, whereas this file is required to be complete for every fixed P0/P1, so an unexamined finding is a validation failure rather than a value."
+          },
+          "disposition_upheld": {
+            "type": "boolean",
+            "description": "Required when disposition_checked is 'rejected' or 'deferred': does the implementer's refusal stand? Without it the verdict is uninformative on those two — 'not-fixed' is true by construction of a rejection and says nothing about whether the rejection was right."
+          },
+          "delta": {
+            "type": "object",
+            "required": ["base_sha", "head_sha"],
+            "description": "The range examined: the code as reviewed, through the fix. Recorded per verdict rather than once per file on purpose — a fix pushed in two rounds moves head_sha between verdicts, and the verdicts written before the second push must show the older head rather than borrow the newer one.",
+            "properties": {
+              "base_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{7,40}$",
+                "description": "Where the delta starts — normally reviewed_sha, i.e. the code the finding was raised against."
+              },
+              "head_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{7,40}$",
+                "description": "The commit the verdict is true of. A verdict that cannot name this is not re-checkable, which is the whole point of writing it down."
+              }
+            }
+          },
+          "verified_by_execution": {
+            "type": "boolean",
+            "description": "True only if the failure case was actually run against head_sha. Reading the fix is not running it, and on a P0/P1 that difference is the difference between a verified merge and a hopeful one — which is why it is required here and merely optional on a finding."
+          },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "What was read or executed to reach this verdict — commands, outputs, file:line anchors."
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 20,
+            "description": "Why this verdict. Required on every record, including confirmed-fixed: an unexplained pass is indistinguishable from a pass granted because the diff looked plausible."
+          },
+          "new_finding": {
+            "type": "object",
+            "description": "A defect INTRODUCED BY THE FIX COMMITS themselves — the only kind of new finding legal in a verdicts file. Anything else the pass happens to notice belongs to a review, not here: this artifact is cheap precisely because it does not re-sweep. Carrying introduced_by is what keeps that honest.",
+            "required": [
+              "id",
+              "title",
+              "file",
+              "severity",
+              "confidence",
+              "failure_scenario",
+              "introduced_by"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9]+-[0-9]{3}$",
+                "description": "A fresh id in the run's series — never a reuse of the finding being verified."
+              },
+              "title": { "type": "string", "minLength": 8, "description": "One sentence, the claim itself." },
+              "file": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 },
+              "severity": {
+                "enum": ["P0", "P1", "P2", "P3"],
+                "description": "Full range: a fix can introduce a defect of any weight, and only P0/P1 re-block the merge."
+              },
+              "confidence": { "enum": ["high", "medium", "low"] },
+              "failure_scenario": {
+                "type": "string",
+                "minLength": 40,
+                "description": "Concrete inputs or state, then the wrong output or crash — the same floor findings.json sets, for the same reason."
+              },
+              "introduced_by": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{7,40}$",
+                "description": "The fix commit that introduced it. Required, and it is the field that makes the 'only defects the fix caused' rule checkable instead of merely stated: a new defect that cannot name the commit that caused it is a finding for a review, not a verdict."
+              },
+              "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "verified_by_execution": { "type": "boolean" },
+              "fingerprint": {
+                "type": "string",
+                "minLength": 8,
+                "description": "Same lifecycle as a finding's — stable identity so a later run dedups instead of re-filing."
+              },
+              "suggested_resolution": { "type": "string" }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "disposition_checked": { "enum": ["rejected", "deferred"] } },
+              "required": ["disposition_checked"]
+            },
+            "then": {
+              "required": ["disposition_upheld"],
+              "description": "A verdict against a refusal has to say whether the refusal stands; the fixed/not-fixed axis cannot carry that."
+            }
+          },
+          {
+            "if": {
+              "properties": { "verified_by_execution": { "const": true } },
+              "required": ["verified_by_execution"]
+            },
+            "then": {
+              "required": ["evidence"],
+              "properties": { "evidence": { "minItems": 1 } },
+              "description": "Claiming execution with nothing to show is a claim, not an execution."
+            }
+          }
+        ]
+      }
+    }
+  }
+}

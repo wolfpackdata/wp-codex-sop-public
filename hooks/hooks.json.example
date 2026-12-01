@@ -1,0 +1,103 @@
+{
+  "_comment": [
+    "Codex adapter for the Wolfpack guardrails. NOT INSTALLED BY THIS REPO, and the .example",
+    "suffix is why: a file named hooks.json inside a checkout can be picked up as a hook source.",
+    "Install by copying the stanzas you have signed off into ~/.codex/hooks.json, ONE AT A TIME.",
+    "Every path is absolute because Codex resolves a hook command against no particular",
+    "directory, and `bash` is not on the Windows PATH (Get-Command bash -> not found, AKASHA",
+    "2026-09-03) — Git's bash.exe is named in full. `commandWindows` is Codex's own per-OS",
+    "field: one entry serves both boxes, which is one thing Codex gives us that Claude Code's",
+    "settings.json does not.",
+    "commandWindows IS A POWERSHELL LINE (#32, measured MENTAT 2026-09-11, codex-cli 0.153.4):",
+    "Codex hands it to PowerShell, not cmd. A line that BEGINS with a quoted path is a string",
+    "expression there, not a call — ParserError, exit 1, the script never starts, and the CLI",
+    "prints only `hook: <Event> Failed`. That is why every stanza below starts with the call",
+    "operator `&` and uses single quotes (nothing to escape in JSON).",
+    "…AND EACH ENDS `; exit $LASTEXITCODE` (#32, measured MENTAT 2026-09-16): `pwsh -Command`",
+    "exits 0 or 1 from `$?`, not with the native exit code, so a gate's refusal (exit 2) reached",
+    "Codex as exit 1 — a NON-blocking error, printed as `Failed`, and the tool call ran anyway.",
+    "tests/run-dry-tests.sh launches each of these lines through PowerShell, requires exit 0 on",
+    "an empty event, and requires the branch guard's refusal to come back as exit 2; measurements",
+    "are in codex-hook-contract.md §4–5. A change to any line here is a change to the hook DEFINITION,",
+    "so the installed copy must be re-trusted via /hooks after editing it.",
+    "NOTE the matchers: PreToolUse entries deliberately match EVERY tool rather than a shell",
+    "tool-name list. A matcher that names `exec` stops firing silently the day Codex renames its",
+    "shell tool, and a guard that silently stops firing is the failure this whole exercise is",
+    "about. The adapter looks for a command in the payload and passes everything else straight",
+    "through, so the cost of the wide matcher is one fast script per tool call.",
+    "NOTE the SessionStart entries: both go through an adapter in THIS repo rather than naming",
+    "wp-codex-init's session-preflight.sh directly. Codex parses a hook's stdout as JSON, and that",
+    "script prints prose because Claude Code puts a SessionStart hook's plain stdout into the",
+    "session context. Bound directly here it would report invalid output on every session start."
+  ],
+
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-session-preflight.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-session-preflight.sh'; exit $LASTEXITCODE",
+            "timeout": 15,
+            "statusMessage": "Wolfpack session preflight"
+          },
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-session-freshness.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-session-freshness.sh'; exit $LASTEXITCODE",
+            "timeout": 30,
+            "statusMessage": "Checking the Codex contract is current"
+          }
+        ]
+      }
+    ],
+
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-guard-branch.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-guard-branch.sh'; exit $LASTEXITCODE",
+            "timeout": 15,
+            "statusMessage": "Branch guard"
+          },
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-gate-github-identity.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-gate-github-identity.sh'; exit $LASTEXITCODE",
+            "timeout": 30,
+            "statusMessage": "GitHub identity gate (C-15.4)"
+          }
+        ]
+      },
+      {
+        "matcher": "notion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-gate-notion-identity.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-gate-notion-identity.sh'; exit $LASTEXITCODE",
+            "timeout": 15,
+            "statusMessage": "Notion identity gate"
+          }
+        ]
+      }
+    ],
+
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash ~/wp/wp-codex-sop/hooks/codex-attribution-lint.sh",
+            "commandWindows": "& 'C:/Program Files/Git/bin/bash.exe' 'C:/wp/wp-codex-sop/hooks/codex-attribution-lint.sh'; exit $LASTEXITCODE",
+            "timeout": 30,
+            "statusMessage": "[codex] attribution lint"
+          }
+        ]
+      }
+    ]
+  }
+}

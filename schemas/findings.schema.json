@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wolfpackdata/wp-codex-sop-public/schemas/findings.schema.json",
+  "title": "findings.json — the AI Reviewer's canonical output",
+  "description": "One review run. Written by Codex into .code-review-runs/<run-id>/. Canonical: the PR summary comment, the inline comments, and any filed issue are all derived from this file, never the other way round. Severity semantics and where findings land are defined by wp-github-sop/docs/sop/10-ai-review.md; this schema fixes the shape only.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "review_run",
+    "repository",
+    "reviewed_sha",
+    "status",
+    "review_result",
+    "severity_counts",
+    "findings",
+    "not_covered"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "Contract version this file claims to satisfy."
+    },
+    "review_run": {
+      "type": "string",
+      "minLength": 3,
+      "description": "The run id, which carries the reviewed version: v3.1.2-20260831-1420. Must equal the run folder's name."
+    },
+    "review_type": {
+      "enum": ["full_review", "scoped_re_review", "delta_review"],
+      "description": "Absent means full_review. A scoped re-review revisits named prior findings; a delta review looks only at commits added since a previous run."
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^[^/\\s]+/[^/\\s]+$",
+      "description": "owner/repo, resolved from git — never inferred from a folder name."
+    },
+    "pull_request": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "The PR under review, or null for a release or branch review that has none."
+    },
+    "base": {
+      "type": "object",
+      "required": ["ref", "sha"],
+      "properties": {
+        "ref": { "type": "string" },
+        "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+      },
+      "description": "What the reviewed code was compared against."
+    },
+    "reviewed_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The exact commit reviewed, in full. This is the canonical source snapshot — no copy of the source is retained, so a finding that cannot name its commit is not actionable later."
+    },
+    "reviewed_version": {
+      "type": "string",
+      "description": "Human-facing version of the reviewed code, e.g. v3.1.2. Optional, and never a substitute for reviewed_sha."
+    },
+    "status": {
+      "enum": ["complete", "partial"],
+      "description": "partial when the run stopped early — budget, quota, or a blocker. A partial run must list what it did not reach in not_covered."
+    },
+    "review_result": {
+      "enum": ["pass", "fail", "changes_requested_by_convention"],
+      "description": "fail / changes_requested_by_convention mean at least one open P0 or P1. The merge block is a convention honoured by the roles plus the needs-ai-review status check; nothing in this file enforces it."
+    },
+    "scope": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "What this run deliberately limited itself to. Required in spirit for a scoped or delta review: without it, a narrow run reads as a broad one."
+    },
+    "severity_counts": {
+      "type": "object",
+      "required": ["P0", "P1", "P2", "P3"],
+      "additionalProperties": false,
+      "properties": {
+        "P0": { "type": "integer", "minimum": 0 },
+        "P1": { "type": "integer", "minimum": 0 },
+        "P2": { "type": "integer", "minimum": 0 },
+        "P3": { "type": "integer", "minimum": 0 }
+      },
+      "description": "Counts of OPEN findings by severity, keyed exactly P0-P3. Earlier runs used open_P0 on re-reviews and P0 on full ones; one spelling, always, so a consumer's filter cannot silently match nothing."
+    },
+    "findings": {
+      "type": "array",
+      "description": "One record per finding. Empty is a valid and good answer.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "file", "severity", "confidence", "failure_scenario"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]+-[0-9]{3}$",
+            "description": "Stable within the review subject, e.g. PR21-005. Referenced by the response file, the PR comment, and any filed issue."
+          },
+          "title": { "type": "string", "minLength": 8, "description": "One sentence, the claim itself." },
+          "file": { "type": "string", "minLength": 1, "description": "Repo-relative path the finding anchors to." },
+          "line": { "type": "integer", "minimum": 1 },
+          "severity": {
+            "enum": ["P0", "P1", "P2", "P3"],
+            "description": "P0 blocks release, P1 fix this cycle — both block the merge. P2 schedules, P3 is summary-only. Rubric: topic 10."
+          },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "failure_scenario": {
+            "type": "string",
+            "minLength": 40,
+            "description": "Concrete inputs or state, then the wrong output or crash. This field is what separates a finding from an opinion, which is why it is required and why it has a length floor: 'could be unsafe' is not a scenario."
+          },
+          "claim": { "type": "string", "description": "The mechanism, when the title alone does not carry it." },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "What was read or executed. A finding demonstrated by running something says so here."
+          },
+          "verified_by_execution": {
+            "type": "boolean",
+            "description": "True only if the reviewer actually ran the failure case. Reading code is not execution, and the difference decides how much a responder should trust it."
+          },
+          "in_scope": {
+            "type": "boolean",
+            "description": "False marks a real defect the review happened to find that this PR is not the place to fix — the only kind that becomes its own issue."
+          },
+          "fingerprint": {
+            "type": "string",
+            "minLength": 8,
+            "description": "Stable identity across runs, e.g. repo:pr18:review-profile-inherits-gh-token. Goes in a filed issue's hidden marker so a later run dedups instead of re-filing."
+          },
+          "suggested_resolution": { "type": "string" }
+        }
+      }
+    },
+    "re_review_verdicts": {
+      "type": "array",
+      "description": "LEGACY — read it in an old pack, never write it in a new one. It records a scoped re-review that re-derived its findings in a run folder of its own, which is what the SOP prescribed before wp-github-sop #92. Since that alignment there is one re-review path: the SAME run folder, no second findings.json, and the verdicts in codex-verdicts.json. The vocabularies map — resolved / unresolved / partially_resolved onto confirmed-fixed / not-fixed / partially-fixed — and only this retired inline form carries not_reached, because only a run that re-derives findings could stop before it reached one. The field is kept so an old pack still validates; a new run that writes it is writing a shape the current runbook has no step for.",
+      "items": {
+        "type": "object",
+        "required": ["id", "verdict", "rationale"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9]+-[0-9]{3}$" },
+          "prior_severity": { "enum": ["P0", "P1", "P2", "P3"] },
+          "verdict": {
+            "enum": ["resolved", "unresolved", "partially_resolved", "not_reached"],
+            "description": "not_reached is mandatory rather than optional: a run that stopped before a finding must say so, because silence reads as resolved."
+          },
+          "resolved_by": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+          "rationale": { "type": "string", "minLength": 20 },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "fingerprint": { "type": "string" },
+          "title": { "type": "string" }
+        }
+      }
+    },
+    "not_covered": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 10 },
+      "description": "What this review did NOT examine. Required, and never empty: an unstated gap reads as a clean bill of health, and that is how a review does real damage. 'Nothing — the full diff was reviewed' is a legitimate single entry, but it has to be said."
+    },
+    "reviewer": {
+      "type": "string",
+      "description": "Free text, e.g. 'Codex (codex-cli 0.150.0) posting as main-wolfpack'. The AI Reviewer has an account of its own — main-wolfpack, org member, team ai-reviewers, permission triage (Admin's ruling of 2026-09-02) — and provenance is deliberately doubled: the account says WHO POSTED, this field and the [codex] prefix say WHICH AGENT WROTE. An account names a credential, and what a reader wants is the agent, so the text still has to carry it. The run's authenticated login is recorded separately, as manifest.md's reviewer_login."
+    }
+  }
+}
