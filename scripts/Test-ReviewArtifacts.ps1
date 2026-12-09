@@ -17,8 +17,9 @@
     It reads the JSON Schema files themselves rather than restating their rules, because two
     copies of one contract drift and the copy nearer the work wins. Implemented here is the
     subset those schemas actually use: type, required, properties, items, enum, const,
-    pattern, minimum, minLength, minItems, additionalProperties:false, allOf, anyOf, and
-    if/then.
+    pattern, minimum, minLength, minItems, additionalProperties:false, allOf, anyOf,
+    if/then, and one custom `format`, iso8601-instant (any other format is an annotation and
+    is ignored, as JSON Schema 2020-12 specifies).
 
     What it deliberately does NOT check is anything about the review's quality. A finding can
     satisfy every rule here and still be worthless. The schema's job is to stop the failure
@@ -153,6 +154,40 @@ function Get-NodePropertyNames {
     @($Node.PSObject.Properties | ForEach-Object { $_.Name })
 }
 
+# `format: iso8601-instant` -- a timestamp that names a moment that really exists (#43).
+#
+# The schemas' timestamp `pattern` bounds every field (month 01-12, hour 00-23, offset at most
+# +/-14:00, ...), but no regex knows that February has 28 or 29 days, so `2026-02-30T15:05Z`
+# would still pass on shape alone. This builds the [DateTimeOffset] the string names and lets
+# .NET say whether that instant exists: a real calendar day, 00-23 hours, 00-59 minutes and
+# seconds (no leap second 60), and an offset of whole minutes within +/-14:00. The forms
+# accepted are exactly the ones the pattern documents -- `Z`, `+hh:mm` and `+hhmm`, optional
+# seconds and fraction -- matched against ASCII digits to the true end of the string (`\z`, not
+# `$`, which in .NET also matches before a trailing newline).
+#
+# Why a constructor and not ParseExact: one ParseExact format per documented form (seconds or
+# not, fraction or not, colon in the offset or not) is eight formats that must be kept in step
+# with the pattern by hand; capturing the fields once and constructing the value is one rule.
+function Test-Iso8601Instant {
+    param([string] $Value)
+    $m = [regex]::Match($Value,
+        '^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?(?:Z|([+-])([0-9]{2}):?([0-9]{2}))\z')
+    if (-not $m.Success) { return $false }
+    try {
+        $offset = [TimeSpan]::Zero
+        if ($m.Groups[7].Success) {
+            $offset = [TimeSpan]::new([int]$m.Groups[8].Value, [int]$m.Groups[9].Value, 0)
+            if ($m.Groups[7].Value -eq '-') { $offset = $offset.Negate() }
+        }
+        $sec = if ($m.Groups[6].Success) { [int]$m.Groups[6].Value } else { 0 }
+        [void][DateTimeOffset]::new([int]$m.Groups[1].Value, [int]$m.Groups[2].Value, [int]$m.Groups[3].Value,
+                                    [int]$m.Groups[4].Value, [int]$m.Groups[5].Value, $sec, $offset)
+        $true
+    } catch {
+        $false
+    }
+}
+
 function Test-SchemaNode {
     <#
         Returns an array of violation strings. Empty means valid.
@@ -196,6 +231,10 @@ function Test-SchemaNode {
         $pat = Get-NodeProperty $Schema 'pattern'
         if ($pat.Found -and $Node -notmatch $pat.Value) {
             $v += "$here : '$Node' does not match $($pat.Value)"
+        }
+        $fmt = Get-NodeProperty $Schema 'format'
+        if ($fmt.Found -and $fmt.Value -ceq 'iso8601-instant' -and -not (Test-Iso8601Instant $Node)) {
+            $v += "$here : '$Node' is not a real instant -- the date, time or offset cannot exist (format iso8601-instant)"
         }
         $ml = Get-NodeProperty $Schema 'minLength'
         if ($ml.Found -and $Node.Length -lt [int]$ml.Value) {
@@ -685,18 +724,40 @@ if ($SelfTest) {
     # and it is asserted HERE, not merely shipped, so the validator failing its own fixture
     # is caught by this self-test rather than discovered mid-review. Two mutations of it must
     # still fail: a timestamp that is not a string (`type` catches it), and a string that is
-    # not a timestamp (`type` cannot; the schemas' `pattern` is what does). The anchor text
-    # is checked to have matched, because a mutation that silently changed nothing would
-    # "pass" as a copy of the example.
+    # not a timestamp (`type` cannot; the schemas' `pattern` is what does). A string with the
+    # right punctuation that names no real instant must fail too (#43) -- in all three timestamp
+    # fields, and including a 30 February that only `format: iso8601-instant` can catch -- while
+    # every form the pattern documents must still pass. The anchor text is checked to have
+    # matched, because a mutation that silently changed nothing would "pass" as a copy of the
+    # example.
     $exampleRun = Join-Path $SchemaDir 'example-run'
-    $stampAnchor = '"responded_at": "2026-08-31T15:05:00-07:00"'
+    $resp = 'claude-review-response.json'
+    $verd = 'codex-verdicts.json'
+    $stampAnchor  = '"responded_at": "2026-08-31T15:05:00-07:00"'
+    $reqAnchor    = '"re_review_requested_at": "2026-08-31T15:12:00-07:00"'
+    $verAnchor    = '"verified_at": "2026-08-31T16:20:00-07:00"'
+    function New-StampCase([string] $Name, [string] $File, [string] $Anchor, [string] $Value, [int] $Expect, [string] $Why) {
+        $field = $Anchor.Split('"')[1]
+        @{ Name = $Name; File = $File; Anchor = $Anchor; Replacement = ('"{0}": {1}' -f $field, $Value);
+           Expect = $Expect; Why = $Why }
+    }
     $tsCases = @(
         @{ Name = 'example-run'; Replacement = $null;
            Expect = 0; Why = 'the documented shape, validated with -RequireResponse' },
-        @{ Name = 'timestamp-not-a-string'; Replacement = '"responded_at": 12345';
-           Expect = 1; Why = 'responded_at is a number' },
-        @{ Name = 'timestamp-not-a-date'; Replacement = '"responded_at": "not-a-date"';
-           Expect = 1; Why = 'responded_at is a string, but not an ISO-8601 timestamp' }
+        (New-StampCase 'timestamp-not-a-string' $resp $stampAnchor '12345' 1 'responded_at is a number'),
+        (New-StampCase 'timestamp-not-a-date' $resp $stampAnchor '"not-a-date"' 1 'responded_at is a string, but not an ISO-8601 timestamp'),
+        (New-StampCase 'timestamp-impossible' $resp $stampAnchor '"2026-02-30T25:61+99:99"' 1 'responded_at has the shape of a timestamp, but no such day, hour, minute or offset (#43)'),
+        (New-StampCase 'timestamp-impossible-day-only' $resp $stampAnchor '"2026-02-30T15:05:00-07:00"' 1 'responded_at is 30 February: every field in range, so only the format check can catch it'),
+        (New-StampCase 'timestamp-not-a-leap-year' $resp $stampAnchor '"2025-02-29T15:05:00-07:00"' 1 'responded_at is 29 February in a year with no such day'),
+        (New-StampCase 'timestamp-offset-too-wide' $resp $stampAnchor '"2026-08-31T15:05:00+14:30"' 1 'responded_at has an offset beyond +14:00'),
+        (New-StampCase 'timestamp-leap-second' $resp $stampAnchor '"2026-08-31T15:05:60-07:00"' 1 'responded_at has second 60'),
+        (New-StampCase 'timestamp-trailing-newline' $resp $stampAnchor '"2026-08-31T15:05:00-07:00\n"' 1 'responded_at carries a trailing newline that a .NET `$` anchor lets through'),
+        (New-StampCase 'rereview-impossible' $resp $reqAnchor '"2026-02-30T25:61+99:99"' 1 're_review_requested_at names no real instant (#43)'),
+        (New-StampCase 'verified-impossible' $verd $verAnchor '"2026-02-30T25:61+99:99"' 1 "codex-verdicts.json's verified_at names no real instant (#43)"),
+        (New-StampCase 'timestamp-utc-z' $resp $stampAnchor '"2026-08-31T22:05:00Z"' 0 'the Z form still passes'),
+        (New-StampCase 'timestamp-fraction' $resp $stampAnchor '"2026-08-31T22:05:00.123+00:00"' 0 'seconds with a fraction still pass'),
+        (New-StampCase 'timestamp-compact-offset' $resp $stampAnchor '"2026-08-31T15:05-0700"' 0 'no seconds and a +hhmm offset still pass'),
+        (New-StampCase 'timestamp-leap-day-max-offset' $resp $stampAnchor '"2024-02-29T00:00:00+14:00"' 0 'a real 29 February at the widest offset still passes')
     )
 
     $failed = 0
@@ -721,12 +782,12 @@ if ($SelfTest) {
             $dir = Join-Path $root $c.Name
             Copy-Item -LiteralPath $exampleRun -Destination $dir -Recurse
             if ($null -ne $c.Replacement) {
-                $rp = Join-Path $dir 'claude-review-response.json'
+                $rp = Join-Path $dir $c.File
                 $before = [System.IO.File]::ReadAllText($rp)
-                if (-not $before.Contains($stampAnchor)) {
-                    throw "Self-test fixture '$($c.Name)': the example's responded_at no longer reads $stampAnchor; update the anchor."
+                if (-not $before.Contains($c.Anchor)) {
+                    throw "Self-test fixture '$($c.Name)': the example's $($c.File) no longer reads $($c.Anchor); update the anchor."
                 }
-                [System.IO.File]::WriteAllText($rp, $before.Replace($stampAnchor, $c.Replacement))
+                [System.IO.File]::WriteAllText($rp, $before.Replace($c.Anchor, $c.Replacement))
             }
             & $PSCommandPath -RunFolder $dir -SchemaDir $SchemaDir -RequireResponse *> $null
             $actual = $LASTEXITCODE

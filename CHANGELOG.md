@@ -23,6 +23,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
   failed, and a home-folder write probe hung. `wp-independent-review` now points those three at
   folders inside the run folder for suite commands only. It also drops the old claim that
   `%TEMP%` is writable.
+- **Review timestamps must name a moment that exists** (#43). The ISO-8601 `pattern` on
+  `responded_at`, `re_review_requested_at` and `verified_at` checked digit shape only, so
+  `2026-02-30T25:61+99:99` passed `Test-ReviewArtifacts.ps1`. The pattern now bounds month, day,
+  hour, minute, second and offset (at most ±14:00), and a new `format: iso8601-instant` makes the
+  validator reject calendar days that do not exist (30 February, 29 February in a common year).
+  `-SelfTest` gains impossible-timestamp fixtures for all three fields, plus fixtures proving every
+  documented form still passes. All 157 timestamps in the existing local run folders still validate.
 
 ## [1.0.1] — 2026-09-16
 
