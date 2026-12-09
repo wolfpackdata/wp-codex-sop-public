@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
 ## [Unreleased]
 
 ### Fixed
+- **Schema patterns are checked case-sensitively** (#67). `Test-ReviewArtifacts.ps1` evaluated every
+  `pattern` with PowerShell's case-insensitive `-notmatch`, so an uppercase sha satisfied
+  `^[0-9a-f]{7,40}$`. It now uses `-cnotmatch`, as JSON Schema specifies, and `-SelfTest` gains an
+  uppercase-sha fixture that must fail.
 - **Reviews can say why a suite didn't run, and run it where it can** (#50). The elevated Windows
   sandbox runs as a separate account that reaches only machine-scope toolchains, so per-user
   Python, `uv`, and Store `pwsh` never resolved and reviews fell back to static checks while their

@@ -234,7 +234,9 @@ function Test-SchemaNode {
     # --- strings ------------------------------------------------------------------
     if ($kind -eq 'string') {
         $pat = Get-NodeProperty $Schema 'pattern'
-        if ($pat.Found -and $Node -notmatch $pat.Value) {
+        # -cnotmatch: JSON Schema patterns are case-sensitive, and -notmatch is not, so an
+        # uppercase sha used to satisfy ^[0-9a-f]{7,40}$ (#67).
+        if ($pat.Found -and $Node -cnotmatch $pat.Value) {
             $v += "$here : '$Node' does not match $($pat.Value)"
         }
         $fmt = Get-NodeProperty $Schema 'format'
@@ -658,7 +660,7 @@ function Test-CrossFile {
 if ($SelfTest) {
     function New-Fixture {
         param([string] $Root, [string] $Name, [string] $Result, [hashtable] $Counts, [string[]] $Severities,
-              [switch] $LowercaseCountKeys)
+              [switch] $LowercaseCountKeys, [string] $ReviewedSha = '1111111111111111111111111111111111111111')
 
         $dir = Join-Path $Root $Name
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -682,7 +684,7 @@ if ($SelfTest) {
             schema_version  = '1.2'
             review_run      = $Name
             repository      = 'wolfpackdata/example'
-            reviewed_sha    = '1111111111111111111111111111111111111111'
+            reviewed_sha    = $ReviewedSha
             status          = 'complete'
             review_result   = $Result
             severity_counts = $(if ($LowercaseCountKeys) {
@@ -714,7 +716,9 @@ if ($SelfTest) {
         @{ Name = 'result-overstates'; Result = 'fail'; Counts = @{P0=0;P1=0;P2=1;P3=0}; Sev = @('P2');
            Expect = 1; Why = "a 'fail' with no P0/P1 under it" },
         @{ Name = 'lowercase-count-keys'; Result = 'changes_requested_by_convention'; Counts = @{P0=0;P1=1;P2=0;P3=0}; Sev = @('P1'); Lower = $true;
-           Expect = 1; Why = 'counts spelled p0..p3 -- arithmetically right, unreadable to a case-sensitive consumer' }
+           Expect = 1; Why = 'counts spelled p0..p3 -- arithmetically right, unreadable to a case-sensitive consumer' },
+        @{ Name = 'uppercase-sha'; Result = 'pass'; Counts = @{P0=0;P1=0;P2=0;P3=0}; Sev = @(); Sha = ('ABCDEF0123' * 4);
+           Expect = 1; Why = 'reviewed_sha in uppercase -- the schema pattern ^[0-9a-f]{40}$ is case-sensitive (#67)' }
     )
 
     $root = Join-Path ([System.IO.Path]::GetTempPath()) ("wp-review-selftest-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -772,7 +776,8 @@ if ($SelfTest) {
     try {
         foreach ($c in $cases) {
             $dir = New-Fixture -Root $root -Name $c.Name -Result $c.Result -Counts $c.Counts -Severities $c.Sev `
-                                -LowercaseCountKeys:([bool]$c.Lower)
+                                -LowercaseCountKeys:([bool]$c.Lower) `
+                                -ReviewedSha $(if ($c.Sha) { $c.Sha } else { '1111111111111111111111111111111111111111' })
             & $PSCommandPath -RunFolder $dir -SchemaDir $SchemaDir *> $null
             $actual = $LASTEXITCODE
             if ($actual -eq $c.Expect) {
