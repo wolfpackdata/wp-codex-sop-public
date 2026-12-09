@@ -180,8 +180,13 @@ function Test-Iso8601Instant {
             if ($m.Groups[7].Value -eq '-') { $offset = $offset.Negate() }
         }
         $sec = if ($m.Groups[6].Success) { [int]$m.Groups[6].Value } else { 0 }
-        [void][DateTimeOffset]::new([int]$m.Groups[1].Value, [int]$m.Groups[2].Value, [int]$m.Groups[3].Value,
-                                    [int]$m.Groups[4].Value, [int]$m.Groups[5].Value, $sec, $offset)
+        # The written date and the offset are checked apart (#68): one DateTimeOffset of both
+        # also demands that the UTC instant fall in 0001-9999, which rejects 0001-01-01T00:00+14:00
+        # and 9999-12-31T23:59-14:00 although the schema's year domain (0001-9999, local date)
+        # admits them. Year 0000 is out of range for [DateTime], matching the pattern.
+        [void][DateTime]::new([int]$m.Groups[1].Value, [int]$m.Groups[2].Value, [int]$m.Groups[3].Value,
+                              [int]$m.Groups[4].Value, [int]$m.Groups[5].Value, $sec)
+        [void][DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, $offset)
         $true
     } catch {
         $false
@@ -757,7 +762,10 @@ if ($SelfTest) {
         (New-StampCase 'timestamp-utc-z' $resp $stampAnchor '"2026-08-31T22:05:00Z"' 0 'the Z form still passes'),
         (New-StampCase 'timestamp-fraction' $resp $stampAnchor '"2026-08-31T22:05:00.123+00:00"' 0 'seconds with a fraction still pass'),
         (New-StampCase 'timestamp-compact-offset' $resp $stampAnchor '"2026-08-31T15:05-0700"' 0 'no seconds and a +hhmm offset still pass'),
-        (New-StampCase 'timestamp-leap-day-max-offset' $resp $stampAnchor '"2024-02-29T00:00:00+14:00"' 0 'a real 29 February at the widest offset still passes')
+        (New-StampCase 'timestamp-leap-day-max-offset' $resp $stampAnchor '"2024-02-29T00:00:00+14:00"' 0 'a real 29 February at the widest offset still passes'),
+        (New-StampCase 'timestamp-year-zero' $resp $stampAnchor '"0000-01-01T00:00:00Z"' 1 'responded_at is in year 0000, outside the 0001-9999 domain (#68)'),
+        (New-StampCase 'timestamp-year-one-max-offset' $resp $stampAnchor '"0001-01-01T00:00:00+14:00"' 0 'the first day of year 1 passes, even at an offset whose UTC instant is before it (#68)'),
+        (New-StampCase 'timestamp-year-9999-min-offset' $resp $stampAnchor '"9999-12-31T23:59:59-14:00"' 0 'the last second of year 9999 passes, even at an offset whose UTC instant is after it (#68)')
     )
 
     $failed = 0

@@ -30,6 +30,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
   validator reject calendar days that do not exist (30 February, 29 February in a common year).
   `-SelfTest` gains impossible-timestamp fixtures for all three fields, plus fixtures proving every
   documented form still passes. All 157 timestamps in the existing local run folders still validate.
+- **Review timestamps have one year domain, 0001–9999** (#68). The schemas' timestamp `pattern`
+  accepted year `0000`, which `Test-ReviewArtifacts.ps1` rejected; the pattern now requires
+  0001–9999. The validator also rejected the first and last days of that range at offsets that push
+  the UTC instant outside it (`0001-01-01T00:00+14:00`); it now checks the written date and the
+  offset separately, so both sides accept exactly the same years. `-SelfTest` gains the boundary
+  fixtures.
 
 ## [1.0.1] — 2026-09-16
 
