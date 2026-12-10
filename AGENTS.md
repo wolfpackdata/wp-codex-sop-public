@@ -47,8 +47,15 @@ Requester it's dead, then search the Notion teamspace for the *Wolfpack Notion S
 | `skills/<name>/SKILL.md` | Codex's skill library. Junctioned into `~/.codex/skills/` by `scripts/Link-CodexSkills.ps1`. |
 | `hooks/` | Codex adapters over the model-neutral guardrails in `wp-codex-init` → `hooks/`. **Present, tested, and enabled nowhere** — turning one on is the Admin's, one at a time. |
 | `scripts/` | Publish and link the above onto a machine. |
+| `review/` | The review contract for Codex's native GitHub review: the canonical `## Code Review Rules` block. How to apply it: `review/README.md`. The Codex cloud environment setup script will live here too; it is not shipped yet (#74). |
 
 ## Rules specific to this repo
+
+- **This repo owns the `## Code Review Rules` block and the Codex cloud setup-script templates**
+  (`review/`; the setup script is not shipped yet, #74). Every copy elsewhere, including the
+  last section of this file, is generated from those files and never edited where it lands.
+  Change `review/`, then re-copy, and run `bash review/tests/check-rules-copy.sh`, which checks
+  this file's copy.
 
 - **Never edit `~/.codex/AGENTS.md` or `~/.codex/skills/*` directly.** Those are published
   copies and junctions. Edit here, then re-run the scripts. A change made on the machine side
@@ -81,3 +88,42 @@ Sibling repo [`wolfpackdata/wp-codex-init-public`](https://github.com/wolfpackda
 procedure and then cite the canonical SOP (`wp-github-sop/docs/sop/`,
 `wp-notion-team/docs/notion-sop/`) by path rather than restating it. A skill that copies SOP
 prose is a bug: the copy silently rots and, being nearer the work, wins over the good one.
+
+## Code Review Rules
+
+<!-- Canonical: wolfpackdata/wp-codex-sop-public review/code-review-rules.md. Generated copy: never edit it where it lands. -->
+
+The Wolfpack review contract (wp-github-sop `docs/sop/10-ai-review.md`), for every PR in this repo.
+
+**Bar: report P0, P1 and P2.** Post nothing lower. Start each finding with its severity, e.g. `[P1]`.
+- **P0, blocks release:** an exploitable security hole, data loss, a crash on a core path, or a broken build.
+- **P1, fix this cycle:** a real defect the PR introduces or leaves in what it touches, that someone will hit.
+- **P2, schedule it:** a real defect that is not urgent. It never blocks; it is filed as an issue or accepted in the PR.
+- P0 and P1 block the merge. A finding you cannot show is a guess: drop it.
+
+**Every finding carries** the claim in one sentence, `file:line`, a **concrete failure scenario** (the
+inputs or state, then the wrong output or the crash), and whether you ran that case or reasoned it from
+the code. No failure scenario, no finding.
+
+**Judge the PR against its issue.** Read the issue it delivers (`Delivers: #N`, or the `N` in a
+`prefix/N-slug` branch). An acceptance criterion the PR claims but does not meet is P1.
+
+**Risk tiers get a line-by-line read:** auth, data migration, security, release tooling, CI workflows,
+rulesets and repository configuration, and the instructions agents obey (`docs/sop/`, `docs/notion-sop/`,
+`skills/`, `.claude/skills/`, `CLAUDE.md`, `AGENTS.md`). There, an instruction that contradicts another
+rule, or lets an agent skip a required step, is P1.
+
+**Docs promise only what is guaranteed.** A doc, comment or PR body that claims behaviour the code or the
+vendor's documentation does not guarantee is P1 when someone would act on it.
+
+**Validate by meaning, not shape.** A check that gates anything and accepts an impossible value because
+it matches a pattern (a date that does not exist, an id that resolves to nothing) is P1.
+
+**Secrets.** A credential, token or key in the diff, a log, a command line or a URL is P0. Never quote
+it: give `file:line` and write `[redacted]`.
+
+**This section.** Outside wolfpackdata/wp-codex-sop-public, a PR that changes this section is P1 unless its
+body links the wp-codex-sop change it copies.
+
+**Say what you could not verify.** Run the checks this file names where the environment allows. In the
+summary, list any check you could not run, and why.

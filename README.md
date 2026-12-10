@@ -20,6 +20,12 @@ stands the system up on a machine. This repo *is* the system Codex reads while w
 | `skills/<name>/SKILL.md` | The skill library → junctioned into `~/.codex/skills/` |
 | [`hooks/`](hooks/README.md) | Codex adapters over the model-neutral guardrails in `wp-codex-init`. Enabled nowhere; the install is per box and per hook. |
 | `scripts/` | Publish and link the above onto a machine |
+| [`review/`](review/README.md) | The review contract for Codex's native GitHub review: the canonical `## Code Review Rules` block |
+
+**This repo owns the `## Code Review Rules` block and the Codex cloud setup-script templates.**
+Other repos receive generated copies (the block in their `AGENTS.md`) and never edit them where
+they land. How to apply the block: [`review/README.md`](review/README.md). The setup script is
+not shipped yet (#74).
 
 ## Publishing to a machine
 

@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
 
 ## [Unreleased]
 
+### Added
+- **The review contract for Codex's native GitHub review** (#62). `review/code-review-rules.md` is
+  the canonical `## Code Review Rules` block: P0, P1 and P2 reported (P2 never blocks), severities as topic 10 defines them,
+  a concrete failure scenario per finding, the risk tiers, and no secrets in findings. It is
+  applied to this repo's `AGENTS.md` as its last section. `review/README.md` says how to apply
+  it, and `review/tests/check-rules-copy.sh` checks that the `AGENTS.md` copy matches. This repo
+  owns the block; copies elsewhere are generated, never edited. The Codex cloud environment
+  setup script was split out and is not shipped yet (#74).
+
 ### Fixed
 - **Schema patterns are checked case-sensitively** (#67). `Test-ReviewArtifacts.ps1` evaluated every
   `pattern` with PowerShell's case-insensitive `-notmatch`, so an uppercase sha satisfied
